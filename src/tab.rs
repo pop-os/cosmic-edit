@@ -463,6 +463,71 @@ impl EditorTab {
         }
         false
     }
+
+    pub fn get_occurrences_before_cursor(
+        &self,
+        search_input: &str,
+        case_sensitivity: bool,
+        regex: Option<Regex>,
+    ) -> u16 {
+        let cursor = self.editor.lock().unwrap().cursor();
+        let cursor_line_index = cursor.line;
+        let cursor_char_index = cursor.index;
+
+        self.editor.lock().unwrap().with_buffer(|buffer| {
+            let mut occurrences = buffer.lines[..cursor_line_index]
+                .iter()
+                .map(|line| {
+                    count_line_occurrences(case_sensitivity, &regex, search_input, line.text())
+                })
+                .sum::<u16>()
+                + 1;
+
+            // Counts the occurrences before the cursor on the cursor line itself
+            let cursor_line: &str = &buffer.lines[cursor_line_index].text()[..cursor_char_index];
+            occurrences +=
+                count_line_occurrences(case_sensitivity, &regex, search_input, cursor_line);
+
+            occurrences
+        })
+    }
+
+    pub fn get_total_occurrences_task(
+        &self,
+        search_input: &str,
+        case_sensitivity: bool,
+        regex: Option<Regex>,
+    ) -> impl Future<Output = u16> + Send + 'static {
+        let lines: Vec<String> = if search_input.is_empty() {
+            Vec::new()
+        } else {
+            self.editor.lock().unwrap().with_buffer(|buffer| {
+                buffer
+                    .lines
+                    .iter()
+                    .map(|line| line.text().to_string())
+                    .collect()
+            })
+        };
+
+        let search_string = search_input.to_string();
+        async move {
+            if search_string.is_empty() || lines.is_empty() {
+                return 0;
+            }
+
+            tokio::task::spawn_blocking(move || {
+                lines
+                    .iter()
+                    .map(|line| {
+                        count_line_occurrences(case_sensitivity, &regex, &search_string, line)
+                    })
+                    .sum()
+            })
+            .await
+            .unwrap_or(0)
+        }
+    }
 }
 
 /// Includes parent name in tab title
@@ -477,5 +542,23 @@ fn title_with_parent(path: &std::path::Path, file_name: &str) -> String {
     match parent_name {
         Some(parent) => [parent, "/", file_name].concat(),
         None => file_name.to_string(),
+    }
+}
+
+/// Dedupes code to count the number of occurences of a substring from a given string
+fn count_line_occurrences(
+    case_sensitivity: bool,
+    regex: &Option<Regex>,
+    search_string: &str,
+    line: &str,
+) -> u16 {
+    if let Some(reg) = &regex {
+        reg.find_iter(line).count() as u16
+    } else if case_sensitivity {
+        line.matches(search_string).count() as u16
+    } else {
+        let line_lower = line.to_lowercase();
+        let search_lower = search_string.to_lowercase();
+        line_lower.matches(&search_lower).count() as u16
     }
 }
