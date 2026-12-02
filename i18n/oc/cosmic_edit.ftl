@@ -1,4 +1,4 @@
-settings = Configuracion
+settings = Paramètres
 appearance = Aparéncia
 theme = Tèma
 match-desktop = Assortir al burèu
@@ -61,3 +61,4 @@ find-previous = Cercar precedent
 find-next = Cercar seguent
 replace-all = Tot remplaçar
 find-in-project = Cercar dins lo projècte...
+support = Assisténcia
