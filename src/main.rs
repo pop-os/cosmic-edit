@@ -832,6 +832,17 @@ impl App {
         let mut active_id = segmented_button::Entity::default();
 
         if let Some(tab_path) = tab_path_opt {
+            let mut expanded: HashSet<PathBuf> = self
+                .nav_model
+                .iter()
+                .filter_map(|id| match self.nav_model.data(id) {
+                    Some(ProjectNode::Folder {
+                        path, open: true, ..
+                    }) => Some(path.clone()),
+                    _ => None,
+                })
+                .collect();
+
             // Automatically expand tree to find and select active file
             loop {
                 let mut expand_opt = None;
@@ -839,7 +850,10 @@ impl App {
                     if let Some(node) = self.nav_model.data(id) {
                         match node {
                             ProjectNode::Folder { path, open, .. } => {
-                                if tab_path.starts_with(path) && !*open {
+                                if tab_path.starts_with(path)
+                                    && !*open
+                                    && expanded.insert(path.clone())
+                                {
                                     expand_opt = Some(id);
                                     break;
                                 }
