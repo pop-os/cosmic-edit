@@ -6,7 +6,7 @@ use cosmic::widget::menu::key_bind::KeyBind;
 use cosmic::widget::segmented_button::{Entity, ReorderEvent};
 use cosmic::{
     Application, ApplicationExt, Apply, Element, action,
-    app::{Core, Settings, Task, context_drawer},
+    app::{Core, Settings, Task},
     cosmic_config::{self, CosmicConfigEntry},
     cosmic_theme, executor,
     font::Font,
@@ -802,7 +802,7 @@ impl App {
     }
 
     fn update_focus(&self) -> Task<Message> {
-        if self.core.window.show_context {
+        if self.core.show_context() {
             match self.context_page {
                 ContextPage::ProjectSearch if self.project_search_has_focus => {
                     widget::text_input::focus(self.project_search_id.clone())
@@ -1534,13 +1534,7 @@ impl Application for App {
     }
 
     // The default nav_bar widget needs to be condensed for cosmic-edit
-    fn nav_bar(&self) -> Option<Element<'_, action::Action<Self::Message>>> {
-        if !self.core().nav_bar_active() {
-            return None;
-        }
-
-        let nav_model = self.nav_model()?;
-
+    fn nav_bar(&self) -> Element<'_, action::Action<Self::Message>> {
         let cosmic_theme::Spacing {
             space_none,
             space_s,
@@ -1548,7 +1542,7 @@ impl Application for App {
             ..
         } = self.core().system_theme().cosmic().spacing;
 
-        let mut nav = segmented_button::vertical(nav_model)
+        let mut nav = segmented_button::vertical(&self.nav_model)
             .button_height(space_xxxs + 20 /* line height */ + space_xxxs)
             .button_padding([space_s, space_xxxs, space_s, space_xxxs])
             .button_spacing(space_xxxs)
@@ -1563,13 +1557,11 @@ impl Application for App {
             nav = nav.max_width(280);
         }
 
-        Some(
-            nav.apply(widget::scrollable)
-                .apply(widget::container)
-                .height(Length::Fill)
-                .class(theme::Container::custom(nav_bar::nav_bar_style))
-                .into(),
-        )
+        nav.apply(widget::scrollable)
+            .apply(widget::container)
+            .height(Length::Fill)
+            .class(theme::Container::custom(nav_bar::nav_bar_style))
+            .into()
     }
 
     fn nav_model(&self) -> Option<&nav_bar::Model> {
@@ -1587,9 +1579,9 @@ impl Application for App {
 
     //TODO: currently the first escape unfocuses, and the second calls this function
     fn on_escape(&mut self) -> Task<Message> {
-        if self.core.window.show_context {
+        if self.core.show_context() {
             // Close context drawer if open
-            self.core.window.show_context = false;
+            self.core.set_show_context(false);
         } else if self.find_opt.is_some() {
             // Close find if open
             self.find_opt = None;
@@ -2288,8 +2280,7 @@ impl Application for App {
                 }
 
                 // Reload git status if necessary
-                if self.core.window.show_context && self.context_page == ContextPage::GitManagement
-                {
+                if self.core.show_context() && self.context_page == ContextPage::GitManagement {
                     for (_, project_path) in self.projects.iter() {
                         for path in event.paths.iter() {
                             if let Ok(prefix) = path.strip_prefix(project_path) {
@@ -2888,18 +2879,17 @@ impl Application for App {
             }
             Message::ToggleContextPage(context_page) => {
                 if self.context_page == context_page {
-                    self.core.window.show_context = !self.core.window.show_context;
+                    self.core.toggle_show_context();
                 } else {
                     self.context_page = context_page;
-                    self.core.window.show_context = true;
+                    self.core.set_show_context(true);
                 }
 
-                self.project_search_has_focus = self.core.window.show_context
-                    && self.context_page == ContextPage::ProjectSearch;
+                self.project_search_has_focus =
+                    self.core.show_context() && self.context_page == ContextPage::ProjectSearch;
 
                 // Execute commands for specific pages
-                if self.core.window.show_context && self.context_page == ContextPage::GitManagement
-                {
+                if self.core.show_context() && self.context_page == ContextPage::GitManagement {
                     return self.update(Message::UpdateGitProjectStatus);
                 }
 
@@ -2994,7 +2984,7 @@ impl Application for App {
             Message::Focus(window_id) => {
                 if Some(window_id) == self.core.main_window_id() {
                     // focus the text box if context page is not shown
-                    if !self.core.window.show_context {
+                    if !self.core.show_context() {
                         return self.update_focus();
                     }
                 }
@@ -3004,38 +2994,33 @@ impl Application for App {
         Task::none()
     }
 
-    fn context_drawer(&self) -> Option<context_drawer::ContextDrawer<'_, Message>> {
-        if !self.core.window.show_context {
-            return None;
-        }
-
-        Some(match self.context_page {
-            ContextPage::About => context_drawer::about(
-                &self.about,
-                |s| Message::LaunchUrl(s.to_string()),
+    fn context_drawer(&self) -> widget::ContextDrawer<'_, Message> {
+        match self.context_page {
+            ContextPage::About => widget::context_drawer(
+                widget::about(&self.about, |s| Message::LaunchUrl(s.to_string())),
                 Message::ToggleContextPage(ContextPage::About),
             ),
-            ContextPage::DocumentStatistics => context_drawer::context_drawer(
+            ContextPage::DocumentStatistics => widget::context_drawer(
                 self.document_statistics(),
                 Message::ToggleContextPage(ContextPage::DocumentStatistics),
             )
             .title(fl!("document-statistics")),
-            ContextPage::GitManagement => context_drawer::context_drawer(
+            ContextPage::GitManagement => widget::context_drawer(
                 self.git_management(),
                 Message::ToggleContextPage(ContextPage::GitManagement),
             )
             .title(fl!("git-management")),
-            ContextPage::ProjectSearch => context_drawer::context_drawer(
+            ContextPage::ProjectSearch => widget::context_drawer(
                 self.project_search(),
                 Message::ToggleContextPage(ContextPage::ProjectSearch),
             )
             .title(fl!("project-search")),
-            ContextPage::Settings => context_drawer::context_drawer(
+            ContextPage::Settings => widget::context_drawer(
                 self.settings(),
                 Message::ToggleContextPage(ContextPage::Settings),
             )
             .title(fl!("settings")),
-        })
+        }
     }
 
     fn header_start(&self) -> Vec<Element<'_, Message>> {
