@@ -48,8 +48,8 @@ settings = Налаштування
 appearance = Вигляд
 theme = Тема
 match-desktop = Системна
-dark = Темна
-light = Світла
+dark = Темний
+light = Світлий
 syntax-dark = Темний синтаксис
 syntax-light = Світлий синтаксис
 default-font = Стандартний шрифт
@@ -82,7 +82,7 @@ close-file = Закрити файл
 menu-open-project = Відкрити проєкт...
 open-recent-project = Відкрити нещодавній проєкт
 close-project = Закрити проєкт
-save = Зберегти тут
+save = Зберегти
 save-as = Зберегти як…
 revert-all-changes = Скасувати всі зміни
 menu-document-statistics = Статистики документа...
@@ -90,7 +90,7 @@ document-type = Тип документа...
 encoding = Кодування...
 menu-git-management = Керування Git...
 print = Друкувати
-quit = Завершити
+quit = Вийти
 
 ## Edit
 
@@ -125,7 +125,7 @@ menu-keyboard-shortcuts = Сполучення клавіш...
 menu-about = Про текстовий редактор COSMIC...
 repository = Сховище
 support = Підтримка
-open-recent-file = Відкрити нещодавній файл
+open-recent-file = Відкрити нещодавні
 default-zoom-step = Зміна масштабу
 zoom-in = Збільшити
 default-size = Стандартний розмір
