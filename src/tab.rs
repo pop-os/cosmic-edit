@@ -25,6 +25,69 @@ fn editor_text(editor: &ViEditor<'static, 'static>) -> String {
     })
 }
 
+fn write_file(path: &std::path::Path, text: &str) -> io::Result<()> {
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut tmp_name = std::ffi::OsString::from(".");
+    tmp_name.push(path.file_name().unwrap_or_default());
+    tmp_name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = path.with_file_name(tmp_name);
+    let file = match fs::File::create_new(&tmp) {
+        Ok(file) => file,
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::AlreadyExists
+            ) =>
+        {
+            return fs::write(&path, text);
+        }
+        Err(err) => return Err(err),
+    };
+    match replace_file(file, &tmp, &path, text) {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            let _ = fs::remove_file(&tmp);
+            fs::write(&path, text)
+        }
+        Err(err) => {
+            let _ = fs::remove_file(&tmp);
+            Err(err)
+        }
+    }
+}
+
+fn replace_file(
+    mut file: fs::File,
+    tmp: &std::path::Path,
+    path: &std::path::Path,
+    text: &str,
+) -> io::Result<bool> {
+    if let Ok(metadata) = fs::metadata(path) {
+        if !can_replace(&metadata, &file.metadata()?) {
+            return Ok(false);
+        }
+        file.set_permissions(metadata.permissions())?;
+    }
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    fs::rename(tmp, path)?;
+    Ok(true)
+}
+
+#[cfg(unix)]
+fn can_replace(metadata: &fs::Metadata, tmp_metadata: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    metadata.uid() == tmp_metadata.uid()
+        && metadata.gid() == tmp_metadata.gid()
+        && metadata.nlink() == 1
+}
+
+#[cfg(not(unix))]
+fn can_replace(_metadata: &fs::Metadata, _tmp_metadata: &fs::Metadata) -> bool {
+    true
+}
+
 #[allow(clippy::large_enum_variant)]
 pub enum Tab {
     Editor(EditorTab),
@@ -219,7 +282,7 @@ impl EditorTab {
         if let Some(path) = &self.path_opt {
             let mut editor = self.editor.lock().unwrap();
             let text = editor_text(&editor);
-            match fs::write(path, &text) {
+            match write_file(path, &text) {
                 Ok(()) => {
                     editor.save_point();
                     log::info!("saved {:?}", path);
@@ -267,6 +330,8 @@ impl EditorTab {
                                 "Failed to spawn pkexec process. Check permissions or path."
                             );
                         }
+                    } else {
+                        log::error!("failed to save {:?}: {}", path, err);
                     }
                 }
             }
