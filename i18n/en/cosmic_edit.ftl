@@ -36,6 +36,11 @@ cancel = Cancel
 discard = Discard changes
 save-all = Save all
 
+## Prompt file changed on disk
+prompt-file-changed-title = File changed on disk
+prompt-file-changed = Another program changed this file after it was opened or saved. Overwriting it replaces those changes.
+overwrite = Overwrite
+
 ## Settings
 settings = Settings
 

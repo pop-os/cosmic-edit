@@ -45,8 +45,14 @@ pub struct GitDiffTab {
     pub diff: GitDiff,
 }
 
+fn disk_state(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
+    let metadata = fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
+}
+
 pub struct EditorTab {
     pub path_opt: Option<PathBuf>,
+    disk_state: Option<(std::time::SystemTime, u64)>,
     attrs: Attrs<'static>,
     pub editor: Mutex<ViEditor<'static, 'static>>,
     pub context_menu_open: bool,
@@ -74,6 +80,7 @@ impl EditorTab {
 
         let mut tab = Self {
             path_opt: None,
+            disk_state: None,
             attrs,
             editor: Mutex::new(ViEditor::new(editor)),
             context_menu_open: false,
@@ -120,6 +127,7 @@ impl EditorTab {
         };
         match editor.load_text(&absolute, self.attrs.clone()) {
             Ok(()) => {
+                self.disk_state = disk_state(&absolute);
                 log::info!("opened {:?}", absolute);
                 self.path_opt = Some(absolute);
             }
@@ -147,6 +155,7 @@ impl EditorTab {
 
             match std::fs::read_to_string(path) {
                 Ok(file_content) => {
+                    self.disk_state = disk_state(path);
                     log::info!("reloaded {:?}", path);
 
                     //TODO: compare using line iterator to prevent allocations
@@ -270,6 +279,7 @@ impl EditorTab {
                     }
                 }
             }
+            self.disk_state = disk_state(path);
         } else {
             log::warn!("tab has no path yet");
         }
@@ -278,6 +288,12 @@ impl EditorTab {
     pub fn changed(&self) -> bool {
         let editor = self.editor.lock().unwrap();
         editor.changed()
+    }
+
+    pub fn changed_on_disk(&self) -> bool {
+        self.path_opt
+            .as_deref()
+            .is_some_and(|path| disk_state(path) != self.disk_state)
     }
 
     pub fn icon(&self, size: u16) -> icon::Icon {
