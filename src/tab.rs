@@ -51,6 +51,7 @@ pub struct EditorTab {
     pub editor: Mutex<ViEditor<'static, 'static>>,
     pub context_menu_open: bool,
     pub zoom_adj: i8,
+    line_ending: Option<cosmic_text::LineEnding>,
 }
 
 impl EditorTab {
@@ -78,6 +79,7 @@ impl EditorTab {
             editor: Mutex::new(ViEditor::new(editor)),
             context_menu_open: false,
             zoom_adj,
+            line_ending: None,
         };
 
         // Update any other config settings
@@ -122,6 +124,7 @@ impl EditorTab {
             Ok(()) => {
                 log::info!("opened {:?}", absolute);
                 self.path_opt = Some(absolute);
+                self.line_ending = uniform_line_ending(&editor);
             }
             Err(err) => {
                 if err.kind() == io::ErrorKind::NotFound {
@@ -175,6 +178,7 @@ impl EditorTab {
                     // Replace everything in the buffer with the content from disk
                     editor.delete_range(cursor_start, cursor_end);
                     editor.insert_at(cursor_start, &file_content, None);
+                    self.line_ending = uniform_line_ending(&editor);
 
                     // Adjust cursor to closest position
                     let mut cursor = editor.cursor();
@@ -218,6 +222,15 @@ impl EditorTab {
     pub fn save(&mut self) {
         if let Some(path) = &self.path_opt {
             let mut editor = self.editor.lock().unwrap();
+            if let Some(ending) = self.line_ending {
+                editor.with_buffer_mut(|buffer| {
+                    for line in &mut buffer.lines {
+                        if line.ending() != cosmic_text::LineEnding::None {
+                            line.set_ending(ending);
+                        }
+                    }
+                });
+            }
             let text = editor_text(&editor);
             match fs::write(path, &text) {
                 Ok(()) => {
@@ -481,4 +494,16 @@ fn title_with_parent(path: &std::path::Path, file_name: &str) -> String {
         Some(parent) => [parent, "/", file_name].concat(),
         None => file_name.to_string(),
     }
+}
+
+fn uniform_line_ending(editor: &ViEditor<'static, 'static>) -> Option<cosmic_text::LineEnding> {
+    editor.with_buffer(|buffer| {
+        let mut endings = buffer
+            .lines
+            .iter()
+            .map(|line| line.ending())
+            .filter(|ending| *ending != cosmic_text::LineEnding::None);
+        let first = endings.next()?;
+        endings.all(|ending| ending == first).then_some(first)
+    })
 }
