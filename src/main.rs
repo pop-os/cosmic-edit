@@ -404,6 +404,7 @@ pub enum Message {
     RevertAllChanges,
     Save(Option<segmented_button::Entity>),
     SaveAll,
+    SaveOverwrite(segmented_button::Entity),
     SaveAsDialog(Option<segmented_button::Entity>),
     SaveAsResult(segmented_button::Entity, DialogResult),
     Scroll(f32),
@@ -445,6 +446,7 @@ pub enum ContextPage {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum DialogPage {
+    ChangedOnDisk(segmented_button::Entity),
     PromptSaveClose(segmented_button::Entity),
     PromptSaveQuit(Vec<segmented_button::Entity>),
 }
@@ -779,6 +781,7 @@ impl App {
                     self.dialog_page_opt = None;
                 }
             }
+            Some(DialogPage::ChangedOnDisk(_)) => {}
             Some(DialogPage::PromptSaveQuit(ref _entities)) => {
                 let mut unsaved = Vec::new();
                 for entity in self.tab_model.iter() {
@@ -933,7 +936,9 @@ impl App {
                             continue 'tabs;
                         }
                     }
-                    new_paths.insert((path.to_path_buf(), RecursiveMode::NonRecursive));
+                    if let Some(parent) = path.parent() {
+                        new_paths.insert((parent.to_path_buf(), RecursiveMode::NonRecursive));
+                    }
                 }
             }
 
@@ -1651,6 +1656,19 @@ impl Application for App {
         let cosmic_theme::Spacing { space_xxs, .. } = self.core().system_theme().cosmic().spacing;
 
         match dialog {
+            DialogPage::ChangedOnDisk(entity) => {
+                let overwrite_button = widget::button::destructive(fl!("overwrite"))
+                    .on_press(Message::SaveOverwrite(*entity));
+                let cancel_button =
+                    widget::button::text(fl!("cancel")).on_press(Message::DialogCancel);
+                let dialog = widget::dialog()
+                    .title(fl!("prompt-file-changed-title"))
+                    .body(fl!("prompt-file-changed"))
+                    .icon(icon::from_name("dialog-warning-symbolic").size(64))
+                    .primary_action(overwrite_button)
+                    .tertiary_action(cancel_button);
+                Some(dialog.into())
+            }
             DialogPage::PromptSaveClose(entity) => {
                 let save_button =
                     widget::button::suggested(fl!("save")).on_press(Message::Save(Some(*entity)));
@@ -2600,6 +2618,13 @@ impl Application for App {
                 if let Some(Tab::Editor(tab)) = self.tab_model.data_mut::<Tab>(entity) {
                     match tab.path_opt.clone() {
                         Some(path) => {
+                            if !tab.changed() {
+                                return self.update_dialogs();
+                            }
+                            if tab.changed_on_disk() {
+                                self.dialog_page_opt = Some(DialogPage::ChangedOnDisk(entity));
+                                return Task::none();
+                            }
                             title_opt = Some(tab.title());
                             tab.save();
                             if let Ok(canonical) = fs::canonicalize(&path) {
@@ -2622,6 +2647,9 @@ impl Application for App {
                     if let Some(Tab::Editor(tab)) = self.tab_model.data_mut::<Tab>(entity) {
                         match tab.path_opt.clone() {
                             Some(path) => {
+                                if !tab.changed() || tab.changed_on_disk() {
+                                    continue;
+                                }
                                 tab.save();
                                 if let Ok(canonical) = fs::canonicalize(&path) {
                                     self.add_to_recents(&canonical);
@@ -2632,6 +2660,15 @@ impl Application for App {
                             }
                         }
                     }
+                }
+                return self.update_dialogs();
+            }
+            Message::SaveOverwrite(entity) => {
+                self.dialog_page_opt = None;
+                if let Some(Tab::Editor(tab)) = self.tab_model.data_mut::<Tab>(entity) {
+                    tab.save();
+                    let title = tab.title();
+                    self.tab_model.text_set(entity, title);
                 }
                 return self.update_dialogs();
             }
