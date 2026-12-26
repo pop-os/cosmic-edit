@@ -1412,6 +1412,7 @@ dependencies = [
  "patch",
  "regex",
  "rust-embed",
+ "sanitise-file-name",
  "serde",
  "syntect",
  "tokio",
@@ -6572,6 +6573,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sanitise-file-name"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19d36299972b96b8ae7e8f04ecbf75fb41a27bf3781af00abcf57609774cb911"
 name = "schemars"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
